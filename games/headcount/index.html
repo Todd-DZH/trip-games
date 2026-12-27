@@ -142,7 +142,9 @@ const beat = () => song && ac && ac.state === 'running' ? ((song.step - (song.ne
 /* ---------- the screen ---------- */
 function size() { S.W = innerWidth; S.H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2); cv.width = Math.round(S.W * dpr); cv.height = Math.round(S.H * dpr); cv.style.width = S.W + 'px'; cv.style.height = S.H + 'px'; S.U = Math.min(S.W / 390, S.H / 700); if (D && D.resize) D.resize(); }
 const shake = n => { if (!still.matches) quake = Math.max(quake, n); }, hold = s => { if (!still.matches) freeze = Math.max(freeze, s); };
-const float = (text, x, y, o = {}) => { floats.push({ text, x, y, t: 0, life: o.life ?? 1, size: o.size ?? 30, color: o.color ?? C.white, up: o.up ?? 46 }); if (floats.length > 24) floats.shift(); };
+const float = (text, x, y, o = {}) => { const z = o.size ?? 30;   // words that would land on fresh ones move up out of the way
+  for (let i = 0; i < 4; i++) { const hit = floats.find(f => f.t < .45 && Math.abs((f.y - f.up * ease(f.t / f.life)) - y) < (f.size + z) * .48 && Math.abs(f.x - x) < (f.text.length * f.size + String(text).length * z) * .19); if (!hit) break; y -= (hit.size + z) * .5; } y = Math.max(z, y);
+  floats.push({ text: String(text), x, y, t: 0, life: o.life ?? 1, size: o.size ?? 30, color: o.color ?? C.white, up: o.up ?? 46 }); if (floats.length > 24) floats.shift(); };
 function burst(x, y, o = {}) { const n = still.matches ? Math.ceil((o.n ?? 14) / 3) : o.n ?? 14; for (let i = 0; i < n; i++) { const a = o.angle !== undefined ? o.angle + rnd(-.5, .5) * (o.spread ?? 1) : rnd(6.283), v = rnd(.35, 1) * (o.speed ?? 260); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.lift ?? 60), g: o.g ?? 620, r: rnd(.5, 1) * (o.size ?? 7), c: pick(o.colors ?? [C.sun, C.coral, C.pink, C.white]), a: rnd(6), s: rnd(-9, 9), t: 0, life: rnd(.6, 1) * (o.life ?? .8), k: o.shape ?? 'bit' }); } if (bits.length > 420) bits.splice(0, bits.length - 420); }
 const confetti = () => { for (const x of [.15, .5, .85]) burst(S.W * x, S.H * .32, { n: 34, speed: 430, life: 1.8, g: 380, size: 9, colors: [C.sun, C.coral, C.pink, C.sea, C.white, C.olive] }); };
 
