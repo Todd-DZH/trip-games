@@ -305,7 +305,8 @@ function begin() { audio(); snd('good'); card.hidden = true; card.innerHTML = ''
 // Ends the round. K.over({score, win, head: 'Six stops, on time', say: 'one funny line', lines: [['Hats saved', 12]]})
 function over(r) {
   if (S.mode !== 'play') return; S.mode = 'over'; pauseB.hidden = true; music(null); snd(r.win === false ? 'lose' : 'win'); if (r.win !== false) confetti();
-  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), key = 'seat-best-' + GAME, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n);
+  // bestBy names an option (like 'kitchen' or 'players'): each of its choices keeps its own best. The front page shows the highest of them all.
+  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), all = 'seat-best-' + GAME, key = D.bestBy ? all + '-' + opts[D.bestBy] : all, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n); if (n > store.get(all, 0)) store.set(all, n);
   post('over', n ?? undefined); D.last = { ...r, score: n };
   setTimeout(() => { if (S.mode !== 'over') return;
     show(`<h2>${esc(r.head ?? (r.win === false ? 'So close' : 'Made it!'))}</h2>${n === null ? '' : `<p class="kscore">${fmt(n)}</p><p class="kbest${fresh ? ' new' : ''}">${fresh ? (best ? 'Your best yet! It was ' + fmt(best) : 'Your first score. Now beat it.') : 'Your best: ' + fmt(best)}</p>`}${r.html ?? ''}${r.lines ? `<dl>${r.lines.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}${r.say ? `<p class="ksay">${esc(r.say)}</p>` : ''}<p class="kjosh">${joshSeen ? 'You found Josh! He says he was "right here the whole time."' : "Josh is still missing. He was in there somewhere."}</p><button class="kgo" id="again" type="button">${esc(D.again ?? 'Play again')}</button>`);
@@ -342,7 +343,7 @@ function paint() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.cl
 function frame(now) { requestAnimationFrame(frame); let dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (window.__manual) return; step(dt); paint(); }
 // Starts everything. d = {title, line, how: [], keys, unit, options, music, usesTab, reset(opts), tick(dt), draw(g), resize(), down(p), move(p), up(p), hover(x, y), key(k, isDown)}
 function game(d) { D = d; opts = { ...Object.fromEntries((d.options ?? []).map(o => [o.id, o.values[0][0]])), ...store.get('seat-opt-' + GAME, {}) }; document.title = d.title; addEventListener('resize', size); size(); d.reset(opts); title(); post('ready'); requestAnimationFrame(frame); if (document.fonts) document.fonts.load('700 30px Karantina', 'A0\u05d0').catch(() => {}); }
-return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; } };
+return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; }, get out() { audio(); return out; } };   // out: connect your own instruments here and mute works by itself
 })();
 /*END-KIT-JS*/
 </script>
@@ -1350,6 +1351,7 @@ K.game({
   line: 'One bus. Up to four drivers. Somehow, the beach.',
   how: ['Pick how many. Everyone gets buttons.', 'Steer, gas, brake, honk and pick songs.', 'Watch the banner. Arrive with your hearts.'],
   keys: 'Arrows, Space, E. Friends: A D, L, B, ↑ ↓',
+  bestBy: 'players',
   options: [{ id: 'players', label: 'How many drivers?', values: [['1', 'Just me'], ['2', 'Two'], ['3', 'Three'], ['4', 'Four']] }],
   go: 'Hit the road',
   reset, tick, draw, resize: layout, down: down_, move, up, key,
