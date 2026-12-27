@@ -305,7 +305,8 @@ function begin() { audio(); snd('good'); card.hidden = true; card.innerHTML = ''
 // Ends the round. K.over({score, win, head: 'Six stops, on time', say: 'one funny line', lines: [['Hats saved', 12]]})
 function over(r) {
   if (S.mode !== 'play') return; S.mode = 'over'; pauseB.hidden = true; music(null); snd(r.win === false ? 'lose' : 'win'); if (r.win !== false) confetti();
-  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), key = 'seat-best-' + GAME, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n);
+  // bestBy names an option (like 'kitchen' or 'players'): each of its choices keeps its own best. The front page shows the highest of them all.
+  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), all = 'seat-best-' + GAME, key = D.bestBy ? all + '-' + opts[D.bestBy] : all, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n); if (n > store.get(all, 0)) store.set(all, n);
   post('over', n ?? undefined); D.last = { ...r, score: n };
   setTimeout(() => { if (S.mode !== 'over') return;
     show(`<h2>${esc(r.head ?? (r.win === false ? 'So close' : 'Made it!'))}</h2>${n === null ? '' : `<p class="kscore">${fmt(n)}</p><p class="kbest${fresh ? ' new' : ''}">${fresh ? (best ? 'Your best yet! It was ' + fmt(best) : 'Your first score. Now beat it.') : 'Your best: ' + fmt(best)}</p>`}${r.html ?? ''}${r.lines ? `<dl>${r.lines.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}${r.say ? `<p class="ksay">${esc(r.say)}</p>` : ''}<p class="kjosh">${joshSeen ? 'You found Josh! He says he was "right here the whole time."' : "Josh is still missing. He was in there somewhere."}</p><button class="kgo" id="again" type="button">${esc(D.again ?? 'Play again')}</button>`);
@@ -342,7 +343,7 @@ function paint() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.cl
 function frame(now) { requestAnimationFrame(frame); let dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (window.__manual) return; step(dt); paint(); }
 // Starts everything. d = {title, line, how: [], keys, unit, options, music, usesTab, reset(opts), tick(dt), draw(g), resize(), down(p), move(p), up(p), hover(x, y), key(k, isDown)}
 function game(d) { D = d; opts = { ...Object.fromEntries((d.options ?? []).map(o => [o.id, o.values[0][0]])), ...store.get('seat-opt-' + GAME, {}) }; document.title = d.title; addEventListener('resize', size); size(); d.reset(opts); title(); post('ready'); requestAnimationFrame(frame); if (document.fonts) document.fonts.load('700 30px Karantina', 'A0\u05d0').catch(() => {}); }
-return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; } };
+return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; }, get out() { audio(); return out; } };   // out: connect your own instruments here and mute works by itself
 })();
 /*END-KIT-JS*/
 </script>
@@ -368,6 +369,8 @@ const STOPS = [
 ];
 const SIGNS = { 1: ['ICE CREAM', '2 minutes. Probably.'], 2: ['SCENIC ROAD', 'Very scenic. Very long.'] };
 const T_IN = 1.5, T_OUT = 1.3, START = 8, DUE = START + 112;
+// the last leg's big move: this many good hands in a row lights the sing-along; the first one also wins back time
+const SING_AT = 6, SING_MIN = 4, ROW = 5;
 const QUIPS = {
   snack: ['Crunch!', 'Emergency pretzel', 'Snack diplomacy', 'Crumbs everywhere'],
   water: ['Glug!', 'Hydrated and dramatic', 'Splash zone', 'Ahhh'],
@@ -405,8 +408,10 @@ function layout() {
   });
   const avi = { x: x0 + busW - cw * .46, floor: y0 + busH - 9 };
   const shira = tall ? { x: x0 + busW - cw * .46, floor: y0 + 5 + dh - 4 } : { x: x0 + cw * .5, floor: y0 + busH - 9 };
-  const tw = Math.min((W - 12) / 5, 118), tools = TOOLS.map(([id, label], i) => ({ id, label, x: W / 2 - tw * 2.5 + tw * i + 3, y: H - toolH + 4, w: tw - 6, h: toolH - 9 }));
-  return { W, H, tall, short, hudH, toolH, roadH, cw, R, dh, decks, x0, y0, y1, busW, busH, seats, avi, shira, tools };
+  const singing = s && s.leg === 3, n = singing ? 6 : 5, gap = singing ? 4 : 6, tw = Math.min((W - (singing ? 6 : 12)) / n, 118);
+  const tools = TOOLS.map(([id, label], i) => ({ id, label, x: W / 2 - tw * n / 2 + tw * i + gap / 2, y: H - toolH + 4, w: tw - gap, h: toolH - 9 }));
+  const sing = singing ? { x: W / 2 - tw * 3 + tw * 5 + gap / 2, y: H - toolH + 4, w: tw - gap, h: toolH - 9 } : null;
+  return { W, H, tall, short, hudH, toolH, roadH, cw, R, dh, decks, x0, y0, y1, busW, busH, seats, avi, shira, tools, sing, gapHalf: gap / 2 };
 }
 
 // where things are at a stop
@@ -433,17 +438,22 @@ function newRound() {
   drag = null;
   s = {
     phase: 'drive', leg: 0, pt: 0, mood: 78, score: 0, streak: 0, best: 0, served: 0, clean: 0, slack: 1, penalty: 0,
-    tool: 'snack', cur: 0, spawnT: .5, riders: RIDERS.map(id => ({ id, need: null, age: 0, joy: 0, shake: 0, land: 0, spread: false })),
+    charge: 0, sings: 0, songT: 0, songRow: 0, tool: 'snack', cur: 0, spawnT: .5, riders: RIDERS.map(id => ({ id, need: null, age: 0, joy: 0, shake: 0, land: 0, spread: false })),
     items: [], off: 0, sign: null, scenic: false, stop: null, stopN: 0, aboard: 10, shiraAt: null, shiraT: 0, press: [0, 0, 0, 0, 0], notes: [], puffs: [], flash: 0,
-    joshStop: int(0, 2), joshRoof: rnd() < .3, legDur: LEGS[0].dur, endT: 0, showMood: 78, hint: 1, beep: 0,
+    joshStop: int(0, 2), joshBush: rnd() < .3, legDur: LEGS[0].dur, endT: 0, showMood: 78, hint: 1, beep: 0,
   };
   L = layout();
-  window.__t = { s, K, layout: () => L, stopLayout };
+  window.__t = { s, K, layout: () => L, stopLayout, singReady };
 }
 
 const mult = () => Math.min(3, 1 + Math.floor(s.streak / 4) * .5) * (s.scenic ? 2 : 1);
 const addMood = v => { s.mood = clamp(s.mood + v, 0, 100); };
 const needy = () => s.riders.filter(r => r.need).length;
+const breakStreak = () => { s.streak = 0; s.charge = 0; };
+// the row of five with the most going on (bags count double)
+const rowLoad = k => s.riders.slice(k * ROW, k * ROW + ROW).reduce((n, r) => n + (r.need ? r.need === 'bag' ? 2 : 1 : 0), 0);
+const singRow = () => rowLoad(1) > rowLoad(0) ? 1 : 0;
+const singReady = () => s.phase === 'drive' && s.leg === 3 && s.charge >= SING_AT && rowLoad(singRow()) > 0;
 
 function give(need, i, age = 0) {
   const r = s.riders[i]; r.need = need; r.age = age; r.spread = false; r.land = .25;
@@ -469,11 +479,12 @@ function serve(i, tool = s.tool, from) {
   const r = s.riders[i], p = L.seats[i], R = L.R, b = L.tools.find(t => t.id === tool);
   s.cur = i; s.press[TOOLS.findIndex(t => t[0] === tool)] = .15; s.shiraAt = i; s.shiraT = .6; r.land = .25;
   const hand = r.need === 'nudge' || r.need === 'quiet';
-  if (!r.need) { snd('tap', -5); float(pick(['I\'m good!', 'All good', 'Nope, happy']), p.x, p.y - R * 1.6, { size: 22 }); s.streak = 0; return; }
+  if (!r.need) { snd('tap', -5); float(pick(['I\'m good!', 'All good', 'Nope, happy']), p.x, p.y - R * 1.6, { size: 22 }); breakStreak(); return; }
   if (!hand && TOOL_FOR[r.need] !== tool) {
-    s.streak = 0; r.shake = .4; addMood(-3); snd('bad'); float(WRONG[tool], p.x, p.y - R * 1.6, { size: 26, color: C.coral }); return;
+    breakStreak(); r.shake = .4; addMood(-3); snd('bad'); float(WRONG[tool], p.x, p.y - R * 1.6, { size: 26, color: C.coral }); return;
   }
-  const need = r.need; r.need = null; r.joy = 1.3; r.age = 0; s.streak++; s.served++; s.best = Math.max(s.best, s.streak); s.hint = 0;
+  const need = r.need; r.need = null; r.joy = 1.3; r.age = 0; s.streak++; s.charge = Math.min(SING_AT, s.charge + 1);
+  if (s.leg === 3 && s.charge === SING_AT && !s.litSaid) { s.litSaid = true; float('SING is lit!', S.W / 2, L.y1 - L.busH - 6, { size: 34, color: C.pink, life: 1.5 }); snd('bell'); } s.served++; s.best = Math.max(s.best, s.streak); s.hint = 0;
   const pts = Math.round(100 * mult()); s.score += pts; addMood(s.scenic ? 6 : 4.2);
   if (!hand) s.items.push({ kind: tool, x0: from ? from.x : b.x + b.w / 2, y0: from ? from.y : b.y, i, t: 0 });
   snd('pop', Math.min(14, s.streak));
@@ -494,11 +505,34 @@ function serve(i, tool = s.tool, from) {
 }
 
 function disaster(i) {
-  const r = s.riders[i]; r.need = null; r.joy = 0; s.streak = 0; addMood(-13); shake(12); K.hold(.08); snd('splash'); snd('bad');
+  const r = s.riders[i]; r.need = null; r.joy = 0; breakStreak(); addMood(-13); shake(12); K.hold(.08); snd('splash'); snd('bad');
   const p = L.seats[i];
   float('OH NO. WINDOWS!', S.W / 2, p.y - L.R * 2, { size: 42, color: '#c8f07a', life: 1.6 });
   for (let n = 0; n < 26; n++) s.puffs.push({ x: p.x + rnd(-L.cw * 2, L.cw * 2), y: p.y + rnd(-L.R, L.R), r: rnd(L.R * .3, L.R * .8), t: -rnd(.3) });
   [-1, 1, -2, 2].forEach(d => { const j = i + d; if (j >= 0 && j < 10) { give('air', j); s.riders[j].spread = true; } });
+}
+
+// the sing-along: a whole row joins in and forgets what it wanted
+function singAlong() {
+  if (!singReady()) { if (s.phase === 'drive' && s.leg === 3) { snd('tap', -6); float(s.charge < SING_AT ? (SING_AT - s.charge) + ' more in a row' : 'Save it!', S.W / 2, L.y1 + 2, { size: 24, color: C.cream }); } return; }
+  const row = singRow(), first = !s.sings;
+  s.sings++; s.charge = 0; s.songT = 1.7; s.songRow = row; s.spawnT = Math.max(s.spawnT, 1.4); s.hint = 0; drag = null;
+  let got = 0;
+  for (let i = row * ROW; i < row * ROW + ROW; i++) {
+    const r = s.riders[i], p = L.seats[i];
+    if (r.need) { got++; s.served++; if (S.H >= 620) float(pick(['La la!', 'This one!', 'Louder!', 'Encore!', 'Yeah!']), p.x, p.y - L.R * (1.5 + (i % 2) * .7), { size: 24, color: [C.sun, C.pink, C.white][i % 3], life: 1.2 }); }
+    r.need = null; r.age = 0; r.joy = 2.2; r.spread = false;
+    burst(p.x, p.y, { n: 9, speed: 230, colors: [C.sun, C.white, C.pink, C.sea] });
+    for (let n = 0; n < 4; n++) s.notes.push({ x: p.x + rnd(-L.cw * .4, L.cw * .4), y: p.y - rnd(0, L.R * 1.5), t: -n * .12 - (i % ROW) * .06, c: pick([C.pink, C.sun, C.coral, C.white]) });
+  }
+  const pts = Math.round((500 + 200 * got) * mult()); s.score += pts; addMood(14);
+  // on two decks the big words go on the deck that isn't singing
+  const fy = Math.max(S.H < 520 ? 100 : 130, L.decks === 2 ? L.y0 + L.dh * (row ? .25 : 1.15) : L.y0 + 10);
+  float('SING-ALONG!', S.W / 2, fy, { size: 54, color: C.sun, life: 1.7 });
+  if (first) { s.slack += SING_MIN; float('Nobody needs a stop: +' + SING_MIN + ' min', S.W / 2, fy + 46, { size: 28, color: C.white, life: 1.7 }); }
+  float('+' + pts.toLocaleString('en-US'), S.W / 2, fy + (first ? 80 : 46), { size: 30, color: C.sun, life: 1.4 });
+  [0, 4, 7, 12, 7, 12, 16].forEach((k, n) => { K.tone({ f: 392 * 2 ** (k / 12), t: .2, type: 'square', v: .07, at: n * .11 }); K.tone({ f: 196 * 2 ** (k / 12), t: .2, type: 'triangle', v: .09, at: n * .11 }); });
+  snd('good', 7); shake(9); K.hold(.08); K.confetti();
 }
 
 function takeSign() {
@@ -527,7 +561,7 @@ function arriveStop() {
     { name: 'Visitor', skin: '#f0caa8', hair: 'buzz', hc: '#9a8f80', top: '#c6c2b4', legs: '#6f7268', hat: 'sun', hatC: '#b9ab8a', stache: true },
   ];
   const others = looks.slice(0, s.stopN === 0 ? 2 : 3).map((w, n) => ({ w, u: sp[d.out + n].u, v: sp[d.out + n].v, ph: rnd(9), said: 0 }));
-  s.stop = { d, people, others, t: 0, gone: false, goT: 0, cool: 0, cur: 0, josh: s.joshStop === s.stopN, roof: s.joshRoof, missing: null, clean: true };
+  s.stop = { d, people, others, t: 0, gone: false, goT: 0, cool: 0, cur: 0, josh: s.joshStop === s.stopN, bush: s.joshBush, missing: null, clean: true };
   s.aboard = 10 - out.length;
   s.phase = 'in'; s.pt = 0; s.sign = null;
   snd('whoosh'); K.tone({ f: 200, to: 90, t: .5, type: 'sawtooth', v: .06 });
@@ -572,7 +606,7 @@ function nextLeg() {
   s.leg++; s.stopN++; s.phase = 'drive'; s.pt = 0; s.legDur = LEGS[s.leg].dur; s.scenic = false; s.spawnT = .25; s.sign = null;
   s.riders.forEach(r => { r.need = null; r.joy = 0; r.age = 0; });
   addMood(6);
-  if (s.leg === 3) { float('LAST LEG: SING!', S.W / 2, S.H * .3, { size: 48, color: C.sun, life: 1.8 }); K.music(TUNE_FINAL); }
+  if (s.leg === 3) { float('LAST LEG!', S.W / 2, S.H * .3, { size: 52, color: C.sun, life: 1.8 }); float(SING_AT + ' in a row lights SING', S.W / 2, S.H * .3 + 46, { size: 30, color: C.white, life: 2 }); K.music(TUNE_FINAL); }
   else float(s.leg === 1 ? 'Bags and windows now!' : 'Nap time. And shushing.', S.W / 2, L.y0 + 24, { size: 32, color: C.sun, life: 1.6 });
 }
 
@@ -584,7 +618,7 @@ function mutiny() {
 function tick(dt) {
   s.pt += dt; s.showMood += (s.mood - s.showMood) * Math.min(1, dt * 8);
   for (let i = 0; i < 5; i++) s.press[i] = Math.max(0, s.press[i] - dt);
-  s.shiraT = Math.max(0, s.shiraT - dt);
+  s.shiraT = Math.max(0, s.shiraT - dt); s.songT = Math.max(0, s.songT - dt);
   for (const it of s.items) it.t += dt / .17; s.items = s.items.filter(it => it.t < 1);
   for (const n of s.notes) n.t += dt; s.notes = s.notes.filter(n => n.t < 1.2);
   for (const p of s.puffs) p.t += dt; s.puffs = s.puffs.filter(p => p.t < 1.3);
@@ -605,7 +639,7 @@ function tick(dt) {
       if (r.age > lg.spread && !r.spread && r.need !== 'bag') {
         r.spread = true;
         const nb = shuffle([i - 1, i + 1]).find(j => j >= 0 && j < 10 && !s.riders[j].need);
-        if (nb !== undefined) { give(pick(lg.kinds.filter(k => k !== 'bag' && k !== 'quiet' && k !== 'nudge')), nb, 1.5); s.streak = 0; s.riders[nb].shake = .5; float(pick(['It\'s catching!', 'Now me too!', 'Ugh, contagious']), L.seats[nb].x, L.seats[nb].y - L.R * 1.8, { size: 24, color: C.coral }); snd('bad'); }
+        if (nb !== undefined) { give(pick(lg.kinds.filter(k => k !== 'bag' && k !== 'quiet' && k !== 'nudge')), nb, 1.5); breakStreak(); s.riders[nb].shake = .5; float(pick(['It\'s catching!', 'Now me too!', 'Ugh, contagious']), L.seats[nb].x, L.seats[nb].y - L.R * 1.8, { size: 24, color: C.coral }); snd('bad'); }
       }
     }
     addMood(-drain * dt);
@@ -681,18 +715,20 @@ function down(p) {
   L = layout();
   if (s.phase === 'drive') {
     if (s.sign && !s.sign.taken && s.sign.t < 3 && inBox(p, signBox(), 6)) { takeSign(); return; }
-    const t = L.tools.find(t => inBox(p, { x: t.x - 3, y: t.y - 8, w: t.w + 6, h: t.h + 16 }));
+    if (L.sing && inBox(p, { x: L.sing.x - 2, y: L.sing.y - 8, w: L.sing.w + 6, h: L.sing.h + 16 })) { singAlong(); return; }
+    const t = L.tools.find(t => inBox(p, { x: t.x - L.gapHalf, y: t.y - 8, w: t.w + L.gapHalf * 2, h: t.h + 16 }));
     if (t) { s.tool = t.id; s.press[TOOLS.findIndex(q => q[0] === t.id)] = .15; snd('tap', TOOLS.findIndex(q => q[0] === t.id) * 2); drag = { id: p.id, tool: t.id, x: p.x, y: p.y, moved: false, touch: p.touch }; return; }
     const i = seatAt(p.x, p.y); if (i >= 0) serve(i);
   } else if (s.phase === 'stop') {
     const Q = stopLayout();
     if (inBox(p, { x: Q.goX, y: Q.goY, w: Q.goW, h: Q.goH }, 4)) { go(); return; }
     const st = s.stop;
-    if (st.josh && !K.joshSeen) { const j = joshAt(Q); if (Math.hypot(p.x - j.x, p.y - j.y) < Math.max(26, j.r * 1.6)) { K.josh(j.x, j.y); return; } }
     let best = null, bd = 1e9;
     const hit = (x, y, o) => { const dx = Math.abs(p.x - x), dy = p.y - (y - Q.ph * .45); if (dx < Math.max(30, Q.ph * .34) && Math.abs(dy) < Math.max(34, Q.ph * .56)) { const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = o; } } };
     st.people.forEach(q => { if (q.state === 'out' || q.state === 'wait') { const a = where(q, Q); hit(a.x, a.y, { p: q }); } });
     st.others.forEach(o => { const a = otherAt(o, Q); hit(a.x, a.y, { o, a }); });
+    // Josh is in among the crowd: a tap squarely on one of yours is theirs, anything else near him is his (and never a stranger's minute)
+    if (st.josh && !K.joshSeen) { const j = joshAt(Q), d = Math.hypot(p.x - j.x, p.y - j.y); if (d < Math.max(26, j.r * 1.6) && (!best || !best.p || d < bd)) { K.josh(j.x, j.y); return; } }
     if (best) best.p ? call(best.p, Q) : stranger(best.o, { x: best.a.x, y: best.a.y - Q.ph });
     else { snd('tick'); burst(p.x, p.y, { n: 4, speed: 80, shape: 'dot', colors: [C.white], size: 4 }); }
   }
@@ -712,7 +748,8 @@ function key(k, isDown) {
     else if (k === 'left' || k === 'right') { s.cur = (s.cur + (k === 'left' ? 9 : 1)) % 10; snd('tick'); }
     else if (k === 'up' || k === 'down') { s.cur = L.tall ? (s.cur + 5) % 10 : (s.cur + (k === 'up' ? 9 : 1)) % 10; snd('tick'); }
     else if (k === 'space') serve(s.cur);
-    else if (k === 'enter') takeSign();
+    else if (k === 'enter') { if (s.leg === 3) singAlong(); else takeSign(); }
+    else if (k === '6') singAlong();
     s.keys = true;
   } else if (s.phase === 'stop') {
     const Q = stopLayout(), st = s.stop;
@@ -733,10 +770,11 @@ function targets(Q) {
   return list.sort((a, b) => a.x - b.x);
 }
 const otherAt = (o, Q) => ({ x: Q.area.x + o.u * Q.area.w + Math.sin(s.stop.t * .5 + o.ph) * 16, y: Q.area.y + Q.ph * .9 + o.v * (Q.area.h - Q.ph * .9) });
-// the attraction stands at the back left or right; Josh peeks from behind it, or from the bus roof
+// the attraction stands at the back left or right; Josh peeks from behind it, or from the bush under the palm
+function palmAt(Q) { return { x: Q.area.x + Q.area.w * (s.stopN === 1 ? .12 : .9), y: Q.area.y + Q.area.h * .48 }; }
 function attraction(Q) { const h = Math.min(Q.area.h * .55, Q.tall ? 190 : 220, S.W * .5); return { x: Q.area.x + Q.area.w * (s.stopN === 1 ? .74 : .26), y: Q.area.y + h * 1.02, h }; }
 function joshAt(Q) {
-  if (s.stop.roof) return { x: Q.busX + Q.busW * .3, y: Q.busY - 6, r: Math.max(14, Q.ph * .15) };
+  if (s.stop.bush) { const m = palmAt(Q), r = Math.max(14, Q.ph * .15); return { x: m.x + (s.stopN === 1 ? r * .5 : -r * .5), y: m.y - r * 1.5, r }; }
   const a = attraction(Q), r = Math.max(14, a.h * .105), side = s.stopN === 1 ? -1 : 1;
   return { x: a.x + side * a.h * (s.stopN === 2 ? .59 : .66), y: a.y - a.h * .34, r };
 }
@@ -882,6 +920,13 @@ function cutaway(g) {
   const sh = L.shira, at = s.shiraT > 0 && s.shiraAt !== null ? L.seats[s.shiraAt] : null;
   person(g, 'shira', sh.x, sh.floor - 2, R * 4.6, { pose: s.phase === 'mutiny' ? 'cheer' : at ? 'point' : 'stand', mood: s.mood > 55 ? 'happy' : s.mood > 25 ? 'worried' : 'wow', t, flip: at ? at.x < sh.x : L.tall, shadow: false });
   text(g, 'YOU', sh.x, sh.floor - R * 5.75, { size: Math.max(17, R * .72), color: C.pink, halo: C.cream });
+  // the row a sing-along would take, and then the row that's singing
+  if (singReady() || s.songT > 0) {
+    const row = s.songT > 0 ? s.songRow : singRow(), a = L.seats[row * ROW], z = L.seats[row * ROW + ROW - 1], bx = a.x - L.cw / 2 + 1, by = a.y - R * 2.7, bw = z.x - a.x + L.cw - 2, bh = a.floor - by + 2;
+    g.globalAlpha = s.songT > 0 ? Math.min(.75, s.songT) : .28 + Math.sin(t * 7) * .1; fillRR(g, C.sun, bx, by, bw, bh, 18); g.globalAlpha = 1;
+    if (s.songT > 0 && !K.still.matches) for (let n = 0; n < 4; n++) { const q = ((t * .9 + n / 4) % 1); g.globalAlpha = .35 * Math.min(1, s.songT); poly(g, C.white, [bx + bw * q, by, bx + bw * q + 16, by, bx + bw * q - 10, by + bh, bx + bw * q - 26, by + bh].map((v, j) => j % 2 ? v : clamp(v, bx, bx + bw))); g.globalAlpha = 1; }
+    else if (s.songT <= 0) { g.strokeStyle = C.sun; g.lineWidth = 3; K.rr(g, bx, by, bw, bh, 18); g.stroke(); }
+  }
   for (let i = 0; i < 10; i++) rider(g, i, t);
   // cursor for keys
   if (s.keys && s.phase === 'drive') { const q = L.seats[s.cur]; g.strokeStyle = C.sun; g.lineWidth = 5; K.rr(g, q.x - L.cw / 2 + 2, q.y - R * 1.35, L.cw - 4, q.floor - q.y + R * 1.35, 14); g.stroke(); }
@@ -908,6 +953,20 @@ function toolbar(g) {
     text(g, b.label, b.x + b.w / 2, b.y + lift + pr + b.h - 4 - Math.max(10, b.h * .15), { size: Math.min(24, Math.max(17, b.h * .25)), color: C.ink });
     if (!matchMedia('(pointer: coarse)').matches) text(g, String(i + 1), b.x + 10, b.y + lift + 12, { size: 17, color: C.deep });
   });
+  if (L.sing) singButton(g, L.sing, t);
+}
+// fills as the streak grows; pink and bouncing when it can be used
+function singButton(g, b, t) {
+  const full = s.charge >= SING_AT, on = singReady(), k = s.charge / SING_AT, hop = on && !K.still.matches ? Math.abs(Math.sin(t * 7)) * 6 : 0, y = b.y - hop;
+  fillRR(g, on ? '#8d1252' : '#2c5058', b.x, y + 4, b.w, b.h - 2, 14);
+  fillRR(g, '#456a72', b.x, y, b.w, b.h - 4, 14);
+  g.save(); K.rr(g, b.x, y, b.w, b.h - 4, 14); g.clip(); g.fillStyle = C.pink; g.fillRect(b.x, y + (b.h - 4) * (1 - k), b.w, (b.h - 4) * k); g.restore();
+  if (on) { g.strokeStyle = C.sun; g.lineWidth = 4; K.rr(g, b.x + 1, y + 1, b.w - 2, b.h - 6, 13); g.stroke(); }
+  const z = Math.min(b.w * .6, b.h * .5) * (on ? 1.15 + Math.sin(t * 9) * .08 : 1);
+  g.save(); g.translate(b.x + b.w / 2, y + (b.h - 4) * .39); g.scale(z / 40, z / 40); const c = full ? C.cream : '#c8dcdf';
+  dot(g, c, -9, 12, 8, 6); dot(g, c, 12, 8, 8, 6); fillRR(g, c, -4.5, -15, 4, 27, 1); fillRR(g, c, 16.5, -19, 4, 27, 1); poly(g, c, [-4.5, -15, 20.5, -20, 20.5, -11, -4.5, -6]); g.restore();
+  text(g, full ? 'SING!' : s.charge + ' OF ' + SING_AT, b.x + b.w / 2, y + b.h - 4 - Math.max(10, b.h * .15), { size: Math.min(24, Math.max(17, b.h * .25)), color: C.cream, max: b.w - 4 });
+  if (!matchMedia('(pointer: coarse)').matches) text(g, '6', b.x + 10, y + 12, { size: 17, color: C.cream });
 }
 
 /* ---------- drawing: stops ---------- */
@@ -985,13 +1044,32 @@ function extBus(g, Q, dx, t, outside = []) {
   for (const wx of [x + w * .15, x + w * .74]) { dot(g, C.ink, wx, y + h, wr); dot(g, '#a9b9bb', wx, y + h, wr * .45);   for (let q = 0; q < 3; q++) { const a = dx * .1 + q * 1.047; line(g, C.ink, 2, [wx - Math.cos(a) * wr * .4, y + h - Math.sin(a) * wr * .4, wx + Math.cos(a) * wr * .4, y + h + Math.sin(a) * wr * .4]); } dot(g, C.sun, wx, y + h, wr * .13); }
   g.restore();
 }
+// "One sec!": a raised finger that keeps tapping the air. Tap them again
+function tapHand(g, x, y, skin, t) {
+  const tap = Math.max(0, Math.sin(t * 9)), edge = mix(skin, C.ink, .28);
+  fillRR(g, C.ink, x - 21, y - 23, 42, 46, 15); fillRR(g, C.sun, x - 19, y - 21, 38, 42, 13);
+  poly(g, C.sun, [x - 6, y + 19, x + 6, y + 19, x, y + 28]);
+  g.save(); g.translate(x, y + tap * 4);
+  fillRR(g, edge, -6.5, -19, 10, 24, 5); fillRR(g, skin, -5, -18, 8, 23, 4);
+  fillRR(g, edge, -8.5, -2, 21, 17, 7); fillRR(g, skin, -7, -1, 19, 14.5, 6);
+  for (const dx of [3.5, 8]) line(g, edge, 1.6, [dx, 0, dx, 6]);
+  line(g, edge, 7.5, [-6, 11, -11, 3]); line(g, skin, 5, [-6, 11, -10.5, 3.5]);
+  g.restore();
+  if (tap > .7) for (const d of [-1, 1]) line(g, C.ink, 2.5, [x + d * 7 - 1, y - 14, x + d * 13 - 1, y - 17]);
+}
 function stopScene(g, busAlpha = 1) {
   const Q = stopLayout(), st = s.stop, t = S.t;
   stopBackdrop(g, Q);
   const a = attraction(Q);
-  if (st.josh && !st.roof) { const j = joshAt(Q); head(g, 'josh', j.x + (K.joshSeen ? 0 : Math.sin(t * 1.4) * 3), j.y, j.r, { mood: K.joshSeen ? 'joy' : 'ok', look: s.stopN === 1 ? -1 : 1, t }); fillRR(g, K.CAST.josh.top, j.x - j.r * .7, j.y + j.r * .8, j.r * 1.4, j.r * 1.6, j.r * .5); }
+  if (st.josh && !st.bush) { const j = joshAt(Q); head(g, 'josh', j.x + (K.joshSeen ? 0 : Math.sin(t * 1.4) * 3), j.y, j.r, { mood: K.joshSeen ? 'joy' : 'ok', look: s.stopN === 1 ? -1 : 1, t }); fillRR(g, K.CAST.josh.top, j.x - j.r * .7, j.y + j.r * .8, j.r * 1.4, j.r * 1.6, j.r * .5); }
   thing(g, st.d.kind, a.x, a.y, a.h, t);
-  if (st.josh && st.roof) { const j = joshAt(Q); if (s.phase === 'stop') head(g, 'josh', j.x, j.y + Math.sin(t * 1.7) * 2, j.r, { mood: K.joshSeen ? 'joy' : 'ok', t }); }
+  if (st.josh && st.bush) {   // standing in the bush, hat and eyes over the leaves
+    const j = joshAt(Q), m = palmAt(Q), r = j.r;
+    head(g, 'josh', j.x, j.y + Math.sin(t * 1.7) * 2, r, { mood: K.joshSeen ? 'joy' : 'ok', look: s.stopN === 1 ? 1 : -1, t });
+    g.globalAlpha = .18; dot(g, C.ink, m.x + r * .4, m.y + 2, r * 2.4, r * .45); g.globalAlpha = 1;
+    for (const [dx, dy, k, c] of [[-1.25, -.45, 1, '#5a9a5c'], [1.25, -.5, 1.05, C.leaf], [-.45, -.3, 1.1, C.leaf], [.6, -.25, 1, '#5a9a5c']]) dot(g, c, m.x + dx * r, m.y + dy * r, r * k, r * k * .85);
+    for (let i = 0; i < 4; i++) dot(g, C.rose, m.x + [-1.4, -.3, .7, 1.5][i] * r, m.y + [-.6, -.15, -.5, -.25][i] * r, r * .14);
+  }
   // people, back to front
   const all = [];
   for (const p of st.people) if (p.state !== 'in' && !(s.phase === 'in' && p.k <= 0)) { const at = where(p, Q); all.push({ y: at.y, x: at.x, p, at }); }
@@ -1005,12 +1083,16 @@ function stopScene(g, busAlpha = 1) {
     if (q.o) { person(g, q.o.w, q.x, q.y, Q.ph * .92, { pose: 'walk', t: t * .4 + q.o.ph, mood: q.o.said > 0 ? 'wow' : 'ok', flip: Math.cos(st.t * .5 + q.o.ph) < 0 }); const z = Q.ph * .92; fillRR(g, C.ink, q.x - z * .07, q.y - z * .36, z * .14, z * .1, 3); dot(g, '#9fd0dc', q.x, q.y - z * .31, z * .03); return; }
     const p = q.p, run = p.state === 'run', flying = p.k < 1 && !run;
     person(g, p.id, q.x, q.y, Q.ph, { pose: run || flying ? 'run' : p.state === 'wait' ? 'wave' : p.dawdle ? 'point' : p.pose, t: t + p.ph, mood: run ? 'happy' : p.state === 'wait' ? 'smug' : p.dawdle ? 'wow' : 'joy', flip: run ? Q.door.x < p.fx : p.ph > 4.5 });
-    if (p.state === 'wait') { const by = q.y - Q.ph * 1.08; fillRR(g, C.sun, q.x - 17, by - 14, 34, 30, 12); text(g, '!', q.x, by + 1, { size: 30, color: C.ink }); g.strokeStyle = C.sun; g.lineWidth = 4; g.beginPath(); g.ellipse(q.x, q.y, Q.ph * .28, Q.ph * .08, 0, 0, 7 * p.wait / 3.2); g.stroke(); }
+    if (p.dawdle && p.asked && (p.state === 'wait' || p.state === 'out')) {
+      if (p.state === 'wait') { g.strokeStyle = C.sun; g.lineWidth = 4; g.beginPath(); g.ellipse(q.x, q.y, Q.ph * .28, Q.ph * .08, 0, 0, 7 * p.wait / 3.2); g.stroke(); }
+    }
   };
   behind.forEach(draw1);
   if (busAlpha > 0) { g.save(); g.globalAlpha = busAlpha; extBus(g, Q, busDx, t); g.restore(); }
   if (s.phase === 'leaving' && s.pt > 1.6) { const bx = Q.busX + busDx; if (bx > -20 && Math.sin(s.pt * 21) > 0) text(g, 'BEEP', clamp(bx - 4, 30, S.W - 30), Q.busY - 14, { size: 30, color: C.coral, halo: C.cream }); }
   front.forEach(draw1);
+  // over everybody, so no head hides a raised finger
+  for (const q of all) if (q.p && q.p.asked && (q.p.state === 'wait' || q.p.state === 'out')) tapHand(g, clamp(q.x, 23, S.W - 23), q.y - Q.ph * 1.08 - 6, K.CAST[q.p.id].skin, t + q.p.ph);
   if (sel) { g.strokeStyle = C.pink; g.lineWidth = 4; g.beginPath(); g.arc(sel.x, sel.y, Math.max(24, Q.ph * .34), 0, 7); g.stroke(); poly(g, C.pink, [sel.x - 10, sel.y - Q.ph * .7, sel.x + 10, sel.y - Q.ph * .7, sel.x, sel.y - Q.ph * .56]); }
   // GO
   const ready = s.aboard === 10, pulse = ready && s.phase === 'stop' ? 1 + Math.sin(t * 10) * .03 : 1;
@@ -1180,7 +1262,7 @@ const TUNE_FINAL = { bpm: 138, tracks: [
 K.game({
   title: 'Bus Boss', line: 'You lead the trip. Ten teens. One bus. Zero patience.',
   how: ['Pick a thing, tap who needs it', 'At stops, call everyone back, then GO', 'Get to the hotel happy and on time'],
-  keys: '1-5 pick, arrows move, Space gives, Enter takes a sign or says GO',
+  keys: '1-5 pick, arrows move, Space gives, Enter signs, sings or GO',
   music: TUNE,
   reset: newRound,
   tick, draw, down, move, up, key,

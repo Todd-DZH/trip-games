@@ -305,7 +305,8 @@ function begin() { audio(); snd('good'); card.hidden = true; card.innerHTML = ''
 // Ends the round. K.over({score, win, head: 'Six stops, on time', say: 'one funny line', lines: [['Hats saved', 12]]})
 function over(r) {
   if (S.mode !== 'play') return; S.mode = 'over'; pauseB.hidden = true; music(null); snd(r.win === false ? 'lose' : 'win'); if (r.win !== false) confetti();
-  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), key = 'seat-best-' + GAME, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n);
+  // bestBy names an option (like 'kitchen' or 'players'): each of its choices keeps its own best. The front page shows the highest of them all.
+  const n = r.score === undefined ? null : Math.max(0, Math.round(r.score)), all = 'seat-best-' + GAME, key = D.bestBy ? all + '-' + opts[D.bestBy] : all, best = store.get(key, 0), fresh = n !== null && n > best; if (fresh) store.set(key, n); if (n > store.get(all, 0)) store.set(all, n);
   post('over', n ?? undefined); D.last = { ...r, score: n };
   setTimeout(() => { if (S.mode !== 'over') return;
     show(`<h2>${esc(r.head ?? (r.win === false ? 'So close' : 'Made it!'))}</h2>${n === null ? '' : `<p class="kscore">${fmt(n)}</p><p class="kbest${fresh ? ' new' : ''}">${fresh ? (best ? 'Your best yet! It was ' + fmt(best) : 'Your first score. Now beat it.') : 'Your best: ' + fmt(best)}</p>`}${r.html ?? ''}${r.lines ? `<dl>${r.lines.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}${r.say ? `<p class="ksay">${esc(r.say)}</p>` : ''}<p class="kjosh">${joshSeen ? 'You found Josh! He says he was "right here the whole time."' : "Josh is still missing. He was in there somewhere."}</p><button class="kgo" id="again" type="button">${esc(D.again ?? 'Play again')}</button>`);
@@ -342,7 +343,7 @@ function paint() { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.cl
 function frame(now) { requestAnimationFrame(frame); let dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (window.__manual) return; step(dt); paint(); }
 // Starts everything. d = {title, line, how: [], keys, unit, options, music, usesTab, reset(opts), tick(dt), draw(g), resize(), down(p), move(p), up(p), hover(x, y), key(k, isDown)}
 function game(d) { D = d; opts = { ...Object.fromEntries((d.options ?? []).map(o => [o.id, o.values[0][0]])), ...store.get('seat-opt-' + GAME, {}) }; document.title = d.title; addEventListener('resize', size); size(); d.reset(opts); title(); post('ready'); requestAnimationFrame(frame); if (document.fonts) document.fonts.load('700 30px Karantina', 'A0\u05d0').catch(() => {}); }
-return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; } };
+return { game, over, josh, S, C, CAST, TEENS, OTHERS, held, pts, snd, tone, noise, music, beat, audio, shake, hold, float, burst, confetti, rr, fillRR, dot, poly, line, text, sky, pill, head, person, top, hatShape, bus, sun, cloud, hills, palm, cypress, cat, mix, clamp, lerp, ease, rnd, int, pick, shuffle, store, pause, begin, step, paint, still, get last() { return D.last; }, get joshSeen() { return joshSeen; }, get muted() { return muted; }, get out() { audio(); return out; } };   // out: connect your own instruments here and mute works by itself
 })();
 /*END-KIT-JS*/
 </script>
@@ -439,7 +440,7 @@ function spec(i) {
   return { W, H, n,
     hungry: [1, 1, 2, 2, 2, 3, 3, 4, 4][i] ?? 5, pairs: i < 1 ? 0 : i < 3 ? 1 : i < 6 ? 2 : 3,
     lost: i < 2 ? 0 : i < 5 ? 1 : 2, huggers: i < 3 ? 0 : i < 6 ? 2 : 3, leader: (i + 1) % 5 === 0,
-    big: i < 1 ? 1 : i < 3 ? 2 : 3, squeeze: Math.pow(SQUEEZE, Math.max(0, i - 2)) };
+    big: i < 1 ? 1 : i < 3 ? 2 : 3, swap: i >= SWAP_FROM, desk: i >= DESK_FROM, squeeze: Math.pow(SQUEEZE, Math.max(0, i - 2)) };
 }
 const NEWS = [
   ['FLIGHT 1', 'Tap a teen with a clear way out'],
@@ -496,6 +497,15 @@ function makeFlight(i, wide) {
     if (pairs < F.pairs && attempt < 40) continue;
     for (const p of free().slice(0, F.huggers)) { p.type = 'hugger'; p.taps = 2; }
     if (!solve(list, W, H).ok) continue;
+    let swappers = null, other = null;
+    if (F.swap) {
+      swappers = findSwappers(list, W, H);
+      if (!swappers && attempt < 45) continue;
+      if (swappers) {
+        const [a, b] = swappers; a.type = b.type = 'swap'; a.mate = b.id; b.mate = a.id;
+        swapPlaces(a, b); other = new Map(list.map(p => [p, needs(p, list, W, H)])); swapPlaces(a, b);
+      }
+    }
     // the hungry ones stand a few people deep; each bar allows for freeing the ones before them
     const deep = 1 + Math.min(i, 5) * .6;
     const hungry = free().sort((a, b) => Math.abs(need.get(a).size - deep) - Math.abs(need.get(b).size - deep) + rnd(-1.5, 1.5)).slice(0, F.hungry);
@@ -503,8 +513,10 @@ function makeFlight(i, wide) {
     const work = new Set();
     for (const p of hungry) {
       for (const o of need.get(p)) work.add(o);
+      if (other) for (const o of other.get(p)) work.add(o);
       work.add(p);
-      feed(p, tapsFor(work), i);
+      // waiting for a trade takes time too
+      feed(p, tapsFor(work), i, [...work].some(o => o.type === 'swap') ? SWAP_EVERY + 1 : 0);
     }
     const flight = { i, W, H, list };
     if (wide) transpose(flight);
@@ -514,9 +526,9 @@ function makeFlight(i, wide) {
 }
 const tapsFor = set => [...set].reduce((n, o) => n + (o.taps || 1), 0);
 // how long until the pretzel wins
-function feed(p, taps, i) {
+function feed(p, taps, i, extra = 0) {
   const q = spec(i).squeeze, perTap = [1.9, 1.6, 1.4, 1.3, 1.25][i] ?? 1.25, base = i < 1 ? 9 : 6;
-  const max = Math.max(FLOOR + FLOOR_TAP * taps, (base + perTap * taps) * q);
+  const max = Math.max(FLOOR + FLOOR_TAP * taps, (base + perTap * taps) * q) + extra;
   p.hunger = { max, left: max };
 }
 // turning the screen swaps across and down; the puzzle stays the same puzzle
@@ -524,6 +536,34 @@ function transpose(f) {
   const map = { U: 'L', L: 'U', D: 'R', R: 'D' };
   for (const p of f.list) { const t = p.c; p.c = p.r; p.r = t; p.dir = map[p.dir]; }
   const t = f.W; f.W = f.H; f.H = t;
+}
+
+/* ---------- the two later twists ----------
+   Swappers (from flight 6): two teens who keep trading places. They're the same size and lie the same way, so the
+   same squares stay full. A flight is only shown if it solves with them in either spot, and someone leaving never
+   blocks anyone, so whenever you stand, it can still be finished.
+   A closed desk (from flight 7): the teens walking straight up into it wait. It's always temporary, and it opens at
+   once if nobody else can move. */
+const SWAP_FROM = 5, DESK_FROM = 6, SWAP_EVERY = 4.5, HOP = .5, DESK_SHUT = 6, DESK_OPEN = 4;
+function swapPlaces(a, b) { [a.c, b.c] = [b.c, a.c]; [a.r, b.r] = [b.r, a.r]; }
+// two plain teens who may trade places: returns them, or null
+function findSwappers(list, W, H) {
+  const plain = shuffle(list.filter(p => p.type === 'plain')), pals = list.filter(p => p.type === 'pal');
+  const clear = (p, grid) => !blockerOf(p, grid, W, H);
+  for (const a of plain) for (const b of plain) {
+    if (a.id >= b.id || a.len !== b.len || a.dir === b.dir || flat(a.dir) !== flat(b.dir)) continue;
+    const before = gridOf(list, W, H), was = [clear(a, before), clear(b, before)];
+    swapPlaces(a, b);
+    const grid = gridOf(list, W, H), need = new Map(list.map(p => [p, needs(p, list, W, H)]));
+    const between = (x, y) => [...need.get(x)].some(o => o !== y && need.get(o).has(y));
+    const good = solve(list, W, H).ok
+      && (was[0] !== clear(a, grid) || was[1] !== clear(b, grid))   // trading has to matter
+      && pals.every(x => pals.every(y => x === y || x.pair !== y.pair || (!between(x, y) && !between(y, x))))
+      && list.every(p => !(p.type === 'lost' && need.get(p).size > 10) && !(p.type === 'leader' && need.get(p).size > 8));
+    swapPlaces(a, b);
+    if (good) return [a, b];
+  }
+  return null;
 }
 
 /* ---------- where things go on this screen ---------- */
@@ -564,10 +604,10 @@ const desks = () => { const f = s.flight, n = clamp(Math.floor((f.W + 1) / 2), 2
 /* ---------- the round ---------- */
 function fresh() {
   return { hearts: 3, score: 0, through: 0, streak: 0, streakT: 0, best: 0, whistles: 0, armed: false, flight: null, walkers: [], lifts: [], age: 0, done: 0, banner: null,
-    polisher: null, lastPair: null, cursor: null, joshAt: int(0, 1), josh: null, forty: false, fortyT: 0, rattle: 0, saidHungry: false, nextHungry: 0, sinceTap: 0, tags: [], planes: [], lastLoss: '', over: 0, heartPop: 0, scorePop: 0, lastQuip: -9, stats: { bonks: 0, sent: 0 } };
+    polisher: null, lastPair: null, cursor: null, joshAt: int(0, 1), josh: null, forty: false, fortyT: 0, rattle: 0, saidHungry: false, nextHungry: 0, sinceTap: 0, tags: [], planes: [], lastLoss: '', over: 0, end: null, bumps: 0, cheerT: 0, swapT: SWAP_EVERY, desk: { i: -1, t: DESK_OPEN }, saidSwap: false, saidDesk: false, heartPop: 0, scorePop: 0, lastQuip: -9, stats: { bonks: 0, sent: 0 } };
 }
 function startFlight(i) {
-  s.age = 0; s.done = 0; s.walkers.length = 0; s.lifts.length = 0; s.lastPair = null; s.cursor = null; s.armed = false; s.nextHungry = 0;
+  s.age = 0; s.done = 0; s.bumps = 0; s.swapT = SWAP_EVERY; s.desk = { i: -1, t: DESK_OPEN }; s.walkers.length = 0; s.lifts.length = 0; s.lastPair = null; s.cursor = null; s.armed = false; s.nextHungry = 0;
   s.flight = makeFlight(i, S.W > S.H * 1.05);
   const f = s.flight;
   layout();
@@ -590,13 +630,86 @@ const here = p => !p.gone;
 const left = () => s.flight.list.filter(here);
 const centerOf = p => [p.c + (flat(p.dir) ? p.len / 2 : .5), p.r + (flat(p.dir) ? .5 : p.len / 2)];
 const headOf = p => { const [x, y] = headCell(p); return [x + .5, y + .5]; };
+// which desk's stretch of the hall a column belongs to
+const deskOf = c => Math.min(desks().length - 1, Math.floor((c + .5) / s.flight.W * desks().length));
+const underDesk = (p, k) => p.dir === 'U' && deskOf(p.c) === k;
+const closedFor = p => s.desk.i >= 0 && underDesk(p, s.desk.i);
+const canGo = (p, list, grid) => !closedFor(p) && !blockerOf(p, grid, s.flight.W, s.flight.H) && !(p.waits && list.some(o => o.id === p.waits));
+function tickDesk(dt) {
+  const d = s.desk, f = s.flight;
+  if (d.i >= 0) {
+    d.t -= dt;
+    const list = left(), grid = gridOf(list, f.W, f.H);
+    // never stuck: if nobody else can move, the clerk comes straight back
+    if (d.t <= 0 || !list.some(p => canGo(p, list, grid))) { d.i = -1; d.t = DESK_OPEN; snd('bell'); }
+    return;
+  }
+  if (s.age < 3 || (d.t -= dt) > 0) return;
+  const list = left(), grid = gridOf(list, f.W, f.H), free = list.filter(p => canGo(p, list, grid));
+  // shut the desk that's about to be busiest, as long as somebody can still move and nobody hungry is standing under it
+  let best = -1, most = 0;
+  for (let k = 0; k < desks().length; k++) {
+    const mine = list.filter(p => underDesk(p, k)), n = mine.length + mine.filter(p => free.includes(p)).length * 3;
+    if (n > most && !mine.some(p => p.hunger || p.anim) && free.some(p => !underDesk(p, k))) { most = n; best = k; }
+  }
+  if (best < 0) { d.t = .5; return; }
+  d.i = best; d.t = DESK_SHUT; snd('thud'); tone({ f: 620, to: 310, t: .25, type: 'square', v: .08 });
+  // whoever has to wait for someone under it gets the same time back
+  for (const p of list) if (p.hunger && [...needs(p, list, f.W, f.H)].some(closedFor)) { p.hunger.left += DESK_SHUT; p.hunger.max += DESK_SHUT; }
+  float(s.saidDesk ? 'Back in ' + DESK_SHUT + '!' : 'Desk closed! Hold on', px(desks()[best]), py(.35), { size: 27, color: C.coral, life: 1.8 }); s.saidDesk = true;
+}
+function tickSwap(dt) {
+  const two = left().filter(p => p.type === 'swap');
+  for (const p of two) if (p.hop && (p.hop.t += dt) >= HOP) p.hop = null;
+  if (two.length < 2 || s.age < 1.4) return;
+  const [a, b] = two;
+  if (!s.saidSwap && !s.banner) { s.saidSwap = true; float('We trade places!', px((headOf(a)[0] + headOf(b)[0]) / 2), py((headOf(a)[1] + headOf(b)[1]) / 2), { size: 28, color: '#e4ccff', life: 2 }); }
+  if (a.anim || b.anim || (s.swapT -= dt) > 0) return;
+  s.swapT = SWAP_EVERY;
+  swapPlaces(a, b);
+  a.hop = { dx: b.c - a.c, dy: b.r - a.r, t: 0 }; b.hop = { dx: a.c - b.c, dy: a.r - b.r, t: 0 };
+  snd('whoosh'); tone({ f: 500, to: 900, t: .18, v: .1 }); tone({ f: 900, to: 500, t: .18, v: .1, at: .18 });
+}
 // keep floating words wholly on screen
 const float = (t, x, y, o = {}) => { const size = (o.size ?? 30) * clamp(V.s / 52, 1, 1.45), half = Math.min(S.W / 2, t.length * size * .21 + 8); K.float(t, clamp(x, half, S.W - half), y, { ...o, size }); };
 
 function loseHeart(why) {
   if (s.over) return;
   s.lastLoss = why; s.hearts--; s.streak = 0; s.streakT = 0; s.heartPop = 1;
-  if (s.hearts <= 0) { s.over = 1.7; s.banner = { a: 'GATE CLOSED', b: why, t: 9 }; K.music(null); K.shake(14); }
+  if (s.hearts <= 0) { s.over = END_SECS; s.banner = null; K.music(null); K.shake(14); stampede(); }
+}
+
+/* ---------- the last heart: everyone smells the pretzels ---------- */
+const END_SECS = 2.6, SNIFF = .55;   // the card is up about three seconds after the last heart
+function stampede() {
+  const all = [];
+  const add = (p, x, y, a) => all.push({ p, x, y, a, late: rnd(.3), took: rnd(1.15, 1.5) });
+  for (const p of s.flight.list) if (!p.gone) { const [x, y] = headOf(p); add(p, x, y, ANG[p.dir]); p.gone = true; p.anim = p.hop = p.hunger = null; }
+  for (const w of s.walkers) { const [x, y, a] = along(w.path, w.d); add(w.p, x, y, a); }
+  for (const l of s.lifts) { const e = ease(clamp(l.t / (l.snack ? 1.1 : .75), 0, 1)); add(l.p, lerp(l.from[0], l.to[0], e), lerp(l.from[1], l.to[1], e), ANG[l.p.dir]); }
+  s.walkers.length = 0; s.lifts.length = 0; s.polisher = null; s.armed = false; s.cursor = null; s.desk.i = -1;
+  s.end = { t: 0, all, said: 0 };
+}
+function tickStampede(dt) {
+  const e = s.end, [mx, my] = [px(s.flight.W / 2), py(s.flight.H * .4)];
+  if (!e.said) { e.said = 1; float('Wait... PRETZELS?', mx, my, { size: 36, color: C.cream, life: 1 }); tone({ f: 500, to: 760, t: .3, v: .14 }); }
+  const t = e.t += dt;
+  if (e.said === 1 && t > SNIFF) { e.said = 2; float('PRETZELS!!', mx, my, { size: 58, color: C.sun, life: 1.8 }); snd('good', 7); K.shake(5); }
+  if (t > SNIFF && t < 2.2 && !K.still.matches && (s.rattle -= dt) <= 0) { s.rattle = .07; noise({ t: .04, f: 700 + rnd(900), q: 2, v: .14 }); if (Math.random() < .3) snd('pop', int(0, 12)); }
+}
+// a place at the stand for everyone, nearest first, never one on top of another, the sign and the baker left clear
+function standSpots(n) {
+  const { x, y, w } = V.stand, k = w / 140, B = V.board;
+  for (let d = clamp(V.s * .86, 26, 64); ; d *= .9) {
+    const out = [], m = d * .55;
+    for (let j = 0, Y = S.H - m; Y > m; Y -= d * .9, j++) for (let X = m + (j % 2) * d * .5; X < S.W - m; X += d) {
+      const clear = Math.max(d * .3, V.s * .45);
+      if (Math.abs(X - x) < 66 * k + clear && Y > y - 118 * k - clear) continue;
+      if (X > B.x - m && X < B.x + B.w + m && Y > B.y - m && Y < B.y + B.h + m) continue;
+      out.push([X, Y, Math.hypot(X - x, (Y - (y - 40 * k)) * 1.15)]);
+    }
+    if (out.length >= n || d < 12) return out.sort((a, b) => a[2] - b[2]).slice(0, n);
+  }
 }
 
 /* ---------- walking off ---------- */
@@ -607,7 +720,7 @@ function route(p) {
   if (p.dir === 'U') { y = -A; pts.push([x, y]); }
   else if (p.dir === 'D') { y = f.H + A; pts.push([x, y]); x = x < f.W / 2 ? -A : f.W + A; pts.push([x, y]); y = -A; pts.push([x, y]); }
   else { x = p.dir === 'L' ? -A : f.W + A; pts.push([x, y]); y = -A; pts.push([x, y]); }
-  const d = desks().reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+  const d = desks().filter((_, k) => k !== s.desk.i).reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
   pts.push([d, -A]); pts.push([d, -A - .75]);
   return pts;
 }
@@ -666,7 +779,7 @@ const BONKS = ['Personal space!', 'That was a toe', 'Excuse YOU', 'Bag, meet bag
 function bonk(p, other) {
   const [dx, dy] = DIRS[p.dir], [hx, hy] = headOf(p), gap = p.anim.gap;
   const X = px(hx + dx * (gap + .5)), Y = py(hy + dy * (gap + .5));
-  other.wob = .7; other.mad = 1.1; p.mad = 1.1; s.stats.bonks++;
+  other.wob = .7; other.mad = 1.1; p.mad = 1.1; s.stats.bonks++; s.bumps++;
   s.banner = null;
   float('BONK!', X, Y, { size: 52, color: C.coral, life: .8, up: 20 });
   float(other.kind === 'drums' ? 'Watch the drums!' : pick(BONKS), X, Y + Math.max(34, V.s * .8), { size: 25, color: C.cream, life: 1.2, up: 18 });
@@ -678,7 +791,7 @@ function bonk(p, other) {
 
 /* ---------- tapping ---------- */
 function tap(p) {
-  if (!p || p.gone || s.age < .55 || s.over) return;
+  if (!p || p.gone || p.hop || s.age < .55 || s.over) return;
   if (s.armed) { s.armed = false; s.whistles--; tone({ f: 2300, to: 2700, t: .3, type: 'square', v: .09 }); float('Coming through!', px(headOf(p)[0]), py(headOf(p)[1]) - V.s * .7, { size: 28, color: C.sun }); send(p, true); return; }
   if (p.anim || p.sore > 0) return;
   const f = s.flight, [hx, hy] = headOf(p), X = px(hx), Y = py(hy);
@@ -689,6 +802,7 @@ function tap(p) {
     const k = f.list.find(o => o.id === p.waits); k.wob = .8; k.shout = 1.2;
     return;
   }
+  if (closedFor(p) && !blockerOf(p, gridOf(left(), f.W, f.H), f.W, f.H)) { p.wob = .5; tone({ f: 220, t: .1, type: 'square', v: .1 }); tone({ f: 180, t: .14, type: 'square', v: .1, at: .11 }); float('Desk closed!', X, Y - V.s * .7, { size: 27, color: C.coral }); return; }
   if (p.taps > 1) { p.taps--; p.wob = .45; snd('pop', -5); tone({ f: 700, to: 1100, t: .12, v: .14, at: .06 }); float(pick(['Bye, Mom!', 'One more hug', 'Yes, I packed it', 'Mom. Mom. Mom.']), X, Y - V.s * .7, { size: 25, color: '#ffd3e2', life: 1.1 }); K.burst(X, Y - V.s * .3, { colors: [C.rose, C.pink], n: 9, speed: 110, g: -60, shape: 'dot' }); return; }
   const hit = blockerOf(p, gridOf(left(), f.W, f.H), f.W, f.H);
   if (hit) { p.anim = { t: 0, gap: hit.gap + .14, other: hit.who, hit: false }; p.sore = .9; snd('whoosh'); return; }
@@ -763,8 +877,10 @@ function key(k, isDown) {
 
 /* ---------- the clock ---------- */
 function tick(dt) {
-  if (s.over) { s.over -= dt; if (s.over <= 0) { s.over = .001; finish(); return; } }   // a beat to see what happened, then the card
+  if (s.over) { s.over -= dt; if (s.end) tickStampede(dt); if (s.over <= 0) { s.over = .001; finish(); return; } }   // the stampede, then the card
   const f = s.flight;
+  s.cheerT = Math.max(0, s.cheerT - dt);
+  if (!s.over) { if (spec(f.i).swap) tickSwap(dt); if (spec(f.i).desk && left().length > 1) tickDesk(dt); else if (s.desk.i >= 0) s.desk.i = -1; }
   s.age += dt; s.sinceTap += dt; s.heartPop = Math.max(0, s.heartPop - dt * 2.5); s.scorePop = Math.max(0, s.scorePop - dt * 4);
   if (s.streakT > 0 && (s.streakT -= dt) <= 0) s.streak = 0;
   if (s.banner && (s.banner.t -= dt) <= 0) s.banner = null;
@@ -783,7 +899,7 @@ function tick(dt) {
       if (h.left <= 0) {
         const [x, y] = headOf(p); p.gone = true; p.anim = null; p.hunger = null; s.through++;
         s.lifts.push({ p, t: 0, from: [x, y], to: [(V.stand.x - V.ox) / V.s, (V.stand.y - V.stand.w * .25 - V.oy) / V.s], snack: true });
-        float('Pretzel first.', px(x), py(y) - V.s * .6, { size: 34, color: C.coral, life: 1.4 }); snd('bad'); K.shake(8);
+        if (s.hearts > 1) float('Pretzel first.', px(x), py(y) - V.s * .6, { size: 34, color: C.coral, life: 1.4 }); snd('bad'); K.shake(8);
         loseHeart('The pretzels won');
         if (!s.forty && s.through >= 40) allForty();
       }
@@ -794,7 +910,7 @@ function tick(dt) {
   // somebody is always getting hungry
   if (!s.over && s.age > .9) {
     const rest = left();
-    if (rest.length > 1 && !rest.some(p => p.hunger)) { s.nextHungry += dt; if (s.nextHungry > (f.i ? 2.5 : 4)) { const c = rest.filter(p => p.type === 'plain' && !p.anim); if (c.length) { const p = pick(c); feed(p, tapsFor(needs(p, rest, f.W, f.H)) + 1, f.i); snd('tap'); } s.nextHungry = 0; } }
+    if (rest.length > 1 && !rest.some(p => p.hunger)) { s.nextHungry += dt; if (s.nextHungry > (f.i ? 2.5 : 4)) { const c = rest.filter(p => p.type === 'plain' && !p.anim && !closedFor(p) && ![...needs(p, rest, f.W, f.H)].some(closedFor)); if (c.length) { const p = pick(c), n = needs(p, rest, f.W, f.H); feed(p, tapsFor(n) + 1, f.i, [...n].some(o => o.type === 'swap') ? SWAP_EVERY + 1 : 0); snd('tap'); } s.nextHungry = 0; } }
     else s.nextHungry = 0;
   }
   for (const w of s.walkers) {
@@ -805,7 +921,7 @@ function tick(dt) {
     w.v = Math.min(14, w.v + dt * 26); w.d += w.v * dt;
     if (s.polisher && !w.met) {
       const [x, y] = along(w.path, w.d + .35), [a, b] = ringSpot(s.polisher.f);
-      if (Math.hypot(x - a, y - b) < .7) { w.met = true; w.hold = 1; w.v = 5; s.streak = 0; s.streakT = 0; float('Wet floor!', px(a), py(b) - V.s * .5, { size: 28, color: '#bfe6ff' }); snd('honk'); snd('splash'); K.burst(px(a), py(b), { colors: ['#bfe6ff', C.white], n: 14, shape: 'dot' }); K.shake(5); }
+      if (Math.hypot(x - a, y - b) < .7) { w.met = true; w.hold = 1; w.v = 5; s.bumps++; s.streak = 0; s.streakT = 0; float('Wet floor!', px(a), py(b) - V.s * .5, { size: 28, color: '#bfe6ff' }); snd('honk'); snd('splash'); K.burst(px(a), py(b), { colors: ['#bfe6ff', C.white], n: 14, shape: 'dot' }); K.shake(5); }
     }
     if (w.d >= w.len) { w.done = true; const [x, y] = w.path[w.path.length - 1]; K.burst(px(x), py(y) + V.s * .3, { colors: [w.p.bag, C.sun, C.white], n: 8, speed: 140 }); snd('tap'); }
   }
@@ -816,10 +932,15 @@ function tick(dt) {
   // everyone through: the plane leaves, the next crowd walks in
   if (!s.over && !left().length && !s.walkers.length && !s.lifts.length) {
     if (!s.done) {
-      s.done = 1.25; const bonus = 500 + 200 * f.i + 100 * s.hearts; s.score += bonus; s.scorePop = 1;
+      s.done = 1.25; const bonus = 500 + 200 * f.i + 100 * s.hearts, smooth = s.bumps ? 0 : 1000 + 200 * f.i; s.score += bonus + smooth; s.scorePop = 1; s.desk.i = -1;
       let note = '';
       if (f.i < HEARTS_UNTIL && s.hearts < 3) { s.hearts++; s.heartPop = 1; note = '  +1 heart'; }
-      if (!(s.banner && s.banner.big)) s.banner = { a: pick(['TAKEOFF!', 'ALL ABOARD!', 'WHEELS UP!']), b: '+' + bonus + note, t: 1.3 };
+      if (!(s.banner && s.banner.big)) s.banner = { a: smooth ? 'NO BUMPS!' : pick(['TAKEOFF!', 'ALL ABOARD!', 'WHEELS UP!']), b: '+' + (bonus + smooth) + note, t: 1.3 };
+      if (smooth) {   // the desks cheer
+        s.done = 1.7; s.cheerT = 1.7; if (s.banner.big) float('No bumps! +' + smooth, S.W / 2, py(f.H * .65), { size: 32, color: C.sun, life: 1.5 }); else s.banner.t = 1.7;
+        K.confetti(); K.confetti(); for (const d of desks()) K.burst(px(d), py(-AISLE - DESK * .5), { colors: [C.sun, C.pink, C.white], n: 14, speed: 240 });
+        noise({ t: 1.1, f: 900, to: 2200, q: .7, v: .16 }); [0, 4, 7, 12].forEach((k, n) => tone({ f: 660 * 2 ** (k / 12), t: .18, type: 'square', v: .07, at: .1 + n * .09 }));
+      }
       s.planes.push({ t: 0 }); snd('whoosh'); snd('good', f.i); tags(S.W / 2, py(f.H / 2), 18);
     } else if ((s.done -= dt) <= 0) startFlight(f.i + 1);
   }
@@ -878,10 +999,12 @@ function plane(g, x, y, w, a) {
 function drawDesks(g) {
   const u = V.s, f = s.flight, top = py(-AISLE - DESK), list = desks(), w = Math.min(u * 1.5, f.W * u / list.length * .86), h = u * DESK;
   list.forEach((d, i) => {
-    const x = px(d), cheer = s.walkers.some(q => q.d > q.len - 1.6 && Math.abs(q.path[q.path.length - 1][0] - d) < .1);
+    const x = px(d), party = s.cheerT > 0, shut = i === s.desk.i, cheer = party || s.walkers.some(q => q.d > q.len - 1.6 && Math.abs(q.path[q.path.length - 1][0] - d) < .1);
+    const jump = party && !K.still.matches ? Math.abs(Math.sin(S.t * 9 + i)) * u * .2 : 0;
     shade(g, .16, () => fillRR(g, INK, x - w / 2 + u * .12, top + h * .3, w, h * .74, u * .16));
     // the clerk behind the counter
-    K.top(g, ['noa', 'ben', 'sam', 'talia', 'eli'][i], x - w * .18, top + h * .2, u * .26, Math.PI / 2);
+    if (!shut) K.top(g, ['noa', 'ben', 'sam', 'talia', 'eli'][i], x - w * .18, top + h * .2 - jump, u * .26, Math.PI / 2);
+    if (party) for (const k of [-1, 1]) dot(g, '#f0c49b', x - w * .18 + k * u * .36, top + h * .08 - jump * 1.3, u * .08);
     fillRR(g, C.deep, x - w / 2, top + h * .34, w, h * .66, u * .16);
     fillRR(g, C.sea, x - w / 2, top + h * .34, w, h * .42, u * .16);
     fillRR(g, cheer ? C.sun : '#f4fbfa', x - w / 2, top + h * .3, w, h * .16, u * .07);
@@ -889,7 +1012,15 @@ function drawDesks(g) {
     fillRR(g, '#31535a', x + w * .08, top + h * .48, w * .34, h * .3, u * .06);
     for (let k = 0; k < 3; k++) fillRR(g, '#5b7f86', x + w * .11 + ((k * .1 + S.t * .12) % .3) * w, top + h * .5, w * .025, h * .26, 1);
     fillRR(g, C.sun, x - w * .34, top + h * .54, w * .24, h * .3, u * .06);
-    if (u > 30) text(g, String(i + 1), x - w * .22, top + h * .7, { size: Math.max(14, h * .34), color: INK });
+    if (u > 30 && !shut) text(g, String(i + 1), x - w * .22, top + h * .7, { size: Math.max(14, h * .34), color: INK });
+    if (shut) {   // a sign on the counter, and a rope across the way up to it
+      const sw = Math.max(w * .94, 52), sh = Math.max(18, h * .5);
+      fillRR(g, C.coral, x - sw / 2, top + h * .36, sw, sh, 6); text(g, 'BACK IN ' + Math.ceil(s.desk.t), x, top + h * .36 + sh / 2 + 1, { size: Math.max(16, sh * .8), color: C.white, max: sw - 6 });
+      const slice = f.W * u / list.length, x0 = px(0) + slice * i + 3, x1 = x0 + slice - 6, ry = py(-AISLE * .12);
+      shade(g, .22, () => fillRR(g, C.coral, x0, py(-AISLE * .12), x1 - x0, u * .34, 4));
+      g.strokeStyle = '#b81f4e'; g.lineWidth = Math.max(4, u * .1); g.lineCap = 'round'; g.beginPath(); g.moveTo(x0, ry - u * .12); g.quadraticCurveTo((x0 + x1) / 2, ry + u * .12, x1, ry - u * .12); g.stroke();
+      for (const X of [x0, x1]) { dot(g, C.gold, X, ry - u * .1, Math.max(4, u * .11)); dot(g, C.sun, X, ry - u * .14, Math.max(2.5, u * .06)); }
+    }
   });
 }
 
@@ -1044,6 +1175,27 @@ function noPass(g, p, ox, oy) {
   line(g, C.coral, z * .24, [X - z * .68, Y + z * .68, X + z * .68, Y - z * .68]);
 }
 
+// trading places: two arrows going round, the ring running out until the next trade
+function swapBadge(g, p, ox, oy) {
+  const u = V.s, [hx, hy] = headOf(p), side = hx > s.flight.W / 2 ? 1 : -1, z = clamp(u * .3, 12, 24);
+  const X = px(hx) + ox + side * u * .34, Y = py(hy) + oy - u * .42, k = clamp(s.swapT / SWAP_EVERY, 0, 1);
+  dot(g, k < .25 && Math.sin(S.t * 18) > 0 ? C.sun : C.white, X, Y, z * 1.12); dot(g, '#7b3fc4', X, Y, z * .9);
+  g.strokeStyle = '#7b3fc4'; g.lineWidth = z * .22; g.beginPath(); g.arc(X, Y, z * 1.12, -Math.PI / 2, -Math.PI / 2 + TAU * k); g.stroke();
+  for (const d of [-1, 1]) { const yy = Y + d * z * .26; line(g, C.white, z * .18, [X - d * z * .46, yy, X + d * z * .22, yy]); poly(g, C.white, [X + d * z * .6, yy, X + d * z * .14, yy - z * .27, X + d * z * .14, yy + z * .27]); }
+}
+// a dotted line from one swapper to the other, under everybody
+function swapLink(g, list, off) {
+  const two = list.map((p, i) => [p, off[i]]).filter(e => e[0].type === 'swap'); if (two.length < 2) return;
+  const at = ([p, o]) => { const [c, d] = centerOf(p); return [px(c) + o[0], py(d) + o[1]]; }, [a, b] = two.map(at);
+  g.save(); g.setLineDash([2, 12]); g.lineDashOffset = -S.t * 22; g.lineCap = 'round'; g.strokeStyle = '#7b3fc4'; g.lineWidth = Math.max(4, V.s * .1); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.restore();
+  for (const [x, y] of [a, b]) { g.strokeStyle = '#7b3fc4'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, V.s * .62, 0, TAU); g.stroke(); }
+}
+function shutMark(g, p, ox, oy) {
+  const u = V.s, [hx, hy] = headOf(p), side = hx > s.flight.W / 2 ? 1 : -1, z = clamp(u * .22, 9, 18);
+  const X = px(hx) + ox + side * u * .34, Y = py(hy) + oy - u * .38;
+  dot(g, C.white, X, Y, z * 1.15); dot(g, C.coral, X, Y, z); fillRR(g, C.white, X - z * .6, Y - z * .2, z * 1.2, z * .4, 2);
+}
+
 // the hugger's heart, with the number of taps left
 function hugHeart(g, p, ox, oy) {
   const u = V.s, [hx, hy] = headOf(p), side = hx > s.flight.W / 2 ? 1 : -1, z = clamp(u * .26, 11, 22) * (1 + Math.sin(S.t * 5) * .08);
@@ -1085,6 +1237,43 @@ function drawPolisher(g) {
   line(g, '#45636a', u * .08, [u * .1, 0, -u * .28, 0]); line(g, INK, u * .08, [-u * .28, -u * .2, -u * .28, u * .2]);
   K.top(g, { ...K.CAST.avi, top: '#7a4fb5', stache: false }, -u * .44, 0, u * .3, 0);
   dot(g, Math.sin(S.t * (q.hurry > 0 ? 30 : 8)) > 0 ? C.coral : C.sun, u * .42, 0, u * .09);
+  g.restore();
+}
+
+// the stampede: turn, sniff, run, bags flying; then everyone together at the stand
+function drawStampede(g) {
+  const e = s.end, u = V.s, t = e.t, calm = K.still.matches, { x: sx, y: sy, w: sw } = V.stand, goal = [sx, sy - sw * .3];
+  const from = e.all.map(r => ({ r, X: px(r.x), Y: py(r.y) })).sort((a, b) => Math.hypot(a.X - goal[0], a.Y - goal[1]) - Math.hypot(b.X - goal[0], b.Y - goal[1]));
+  const spots = standSpots(from.length);
+  const list = from.map((o, i) => {
+    const [tx, ty] = spots[i] ?? goal, face = Math.atan2(goal[1] - ty, goal[0] - tx);
+    let k = calm ? (t > 1.2 ? 1 : 0) : clamp((t - SNIFF - o.r.late) / o.r.took, 0, 1);
+    const q = ease(k), X = lerp(o.X, tx, q), Y = lerp(o.Y, ty, q);
+    // turning to the smell, then facing the way they run
+    const smell = Math.atan2(goal[1] - o.Y, goal[0] - o.X), turn = a => Math.atan2(Math.sin(a), Math.cos(a));
+    let a = o.r.a + turn(smell - o.r.a) * (calm ? 1 : clamp(t / .4, 0, 1));
+    if (k >= 1) a = face; else if (k > 0) a = Math.atan2(ty - o.Y, tx - o.X);
+    const back = Math.atan2(ty - goal[1], tx - goal[0]), far = u * .55;   // dropped on the far side from the stand
+    // the bag flies behind: up, over once, and down beside its owner
+    const bk = clamp(k * 1.15 - .15, 0, 1), up = calm ? 0 : Math.sin(bk * Math.PI);
+    const bx = lerp(o.X - Math.cos(o.r.a) * u * .9, tx + Math.cos(back) * far, ease(bk)), by = lerp(o.Y - Math.sin(o.r.a) * u * .9, ty + Math.sin(back) * far, ease(bk)) - up * u * 1.7;
+    return { r: o.r, X, Y, a, k, bx, by, ba: lerp(o.r.a, back + Math.PI, ease(bk)) + (calm ? 0 : bk * TAU), up };
+  }).sort((a, b) => a.Y - b.Y);
+  const fade = calm && t > .8 && t < 1.6 ? Math.abs(t - 1.2) / .4 : 1;
+  g.save(); g.globalAlpha = fade;
+  // the smell, rolling out into the hall
+  if (!calm && t < 1.6) for (let i = 0; i < 4; i++) { const k = (t * .9 - i * .14); if (k <= 0 || k >= 1) continue; g.globalAlpha = (1 - k) * .8; g.strokeStyle = C.gold; g.lineWidth = 6; g.lineCap = 'round'; const R = k * Math.max(S.W, S.H) * .8 + sw * .5; for (let j = 0; j < 7; j++) { const a0 = Math.PI * (.95 + j * .16) + (sx < S.W / 2 ? .5 : 0); g.beginPath(); for (let m = 0; m <= 6; m++) { const a = a0 + m * .018, rr2 = R + Math.sin(m * 1.6 + t * 9) * 8; m ? g.lineTo(goal[0] + Math.cos(a) * rr2, goal[1] + Math.sin(a) * rr2) : g.moveTo(goal[0] + Math.cos(a) * rr2, goal[1] + Math.sin(a) * rr2); } g.stroke(); } g.globalAlpha = fade; }
+  for (const q of list) {   // every bag first, so no head is ever under one
+    shade(g, .13, () => dot(g, INK, q.bx + u * .1, q.by + u * .14 + q.up * u * 1.7, u * .28));
+    g.save(); g.translate(q.bx, q.by); g.rotate(q.ba); const z = (1 + q.up * .25) * (q.r.p.len === 3 ? .55 : .85); g.scale(z, z); q.r.p.len === 3 ? loadShape(g, q.r.p) : bagShape(g, q.r.p); g.restore();
+  }
+  list.forEach((q, i) => {
+    const running = q.k > 0 && q.k < 1, hop = q.k >= 1 && !calm ? Math.abs(Math.sin(S.t * 8 + i * 1.7)) * u * .14 : 0, Y = q.Y - hop;
+    shade(g, .13, () => dot(g, INK, q.X + u * .12, q.Y + u * .16, u * .34));
+    g.save(); g.translate(q.X, Y); g.rotate(q.a); teen(g, q.r.p, { walk: running, t: t + i }); scarf(g, q.r.p, S.t); g.restore();
+    if (t < SNIFF + q.r.late && !calm) text(g, '?', q.X, q.Y - u * .6, { size: Math.max(20, u * .5), color: C.gold, halo: C.white });
+    else if (q.k >= 1 && i % 3 === 0) pretzel(g, q.X + u * .2, Y - u * .55, clamp(u * .3, 11, 20), '#b9772f');
+  });
   g.restore();
 }
 
@@ -1160,13 +1349,13 @@ function drawWhistle(g) {
   dot(g, INK, x + r * .72, y - r * .72, 12); text(g, String(s.whistles), x + r * .72, y - r * .72 + 1, { size: 20, color: C.cream });
 }
 function drawBanner(g) {
-  const b = s.banner; if (!b || S.mode === 'title' || s.over > 1.1) return;
-  const f = s.flight, big = b.big, over = s.over > 0;
-  const cx = px(f.W / 2), cy = big || over ? py(f.H * .42) : Math.max(py(-AISLE - DESK * .25), V.board.y + 30);
-  const z = big ? clamp(V.s * 1.2, 46, 84) : over ? 58 : clamp(V.s * .72, 30, 46), zz = clamp(V.s * .4, 20, 28);
+  const b = s.banner; if (!b || S.mode === 'title' || s.over) return;
+  const f = s.flight, big = b.big;
+  const cx = px(f.W / 2), cy = big ? py(f.H * .42) : Math.max(py(-AISLE - DESK * .25), V.board.y + 30);
+  const z = big ? clamp(V.s * 1.2, 46, 84) : clamp(V.s * .72, 30, 46), zz = clamp(V.s * .4, 20, 28);
   g.font = `700 ${z}px Karantina,sans-serif`; let w = g.measureText(b.a).width; g.font = `700 ${zz}px Karantina,sans-serif`; w = Math.min(Math.max(w, g.measureText(b.b).width) + 30, f.W * V.s + AISLE * V.s * 2);
   const h = z * .82 + zz + 12;
-  shade(g, Math.min(1, b.t * 3) * .93, () => fillRR(g, big ? C.pink : over ? '#8d2440' : INK, cx - w / 2, cy - h / 2, w, h, 16));
+  shade(g, Math.min(1, b.t * 3) * .93, () => fillRR(g, big ? C.pink : INK, cx - w / 2, cy - h / 2, w, h, 16));
   shade(g, Math.min(1, b.t * 3), () => { text(g, b.a, cx, cy - h / 2 + z * .46 + 2, { size: z, color: big ? C.cream : C.sun, max: w - 20 }); text(g, b.b, cx, cy + h / 2 - zz * .6 - 2, { size: zz, color: C.cream, max: w - 16 }); });
 }
 function drawTags(g) {
@@ -1179,27 +1368,30 @@ function draw(g) {
   drawStand(g); drawWall(g); drawBench(g);
   if (S.mode !== 'paused') {
     const list = left().sort((a, b) => headOf(a)[1] - headOf(b)[1]);
-    const grid = gridOf(list, f.W, f.H); blockedNow = new Set(list.filter(p => blockerOf(p, grid, f.W, f.H) || p.waits));
+    const grid = gridOf(list, f.W, f.H); blockedNow = new Set(list.filter(p => blockerOf(p, grid, f.W, f.H) || p.waits || closedFor(p)));
     const off = list.map(p => {
       let ox = 0, oy = 0; const [dx, dy] = DIRS[p.dir];
       if (p.intro !== undefined) { const k = clamp((s.age - p.intro) / .35, 0, 1); oy = -(1 - ease(k)) * V.s * 2.2; }
+      if (p.hop) { const k = ease(p.hop.t / HOP); ox += p.hop.dx * V.s * (1 - k); oy += p.hop.dy * V.s * (1 - k) - (K.still.matches ? 0 : Math.sin(k * Math.PI) * V.s); }
       if (p.anim) { const a = p.anim, go = .1 + a.gap * .035, k = a.t < go ? Math.pow(a.t / go, 2) : 1 - ease((a.t - go) / .3); ox += dx * a.gap * V.s * k; oy += dy * a.gap * V.s * k; }
       return [ox, oy];
     });
     const seen = i => s.age >= list[i].intro - .02 || S.mode === 'title';
-    list.forEach((p, i) => { if (seen(i) && !p.anim) decal(g, p, ...off[i]); });
+    list.forEach((p, i) => { if (seen(i) && !p.anim && !p.hop) decal(g, p, ...off[i]); });
+    swapLink(g, list, off);
     if (s.cursor !== null) { const p = list.find(q => q.id === s.cursor); if (p) { const c = cellsOf(p), x = Math.min(...c.map(q => q[0])), y = Math.min(...c.map(q => q[1])); g.strokeStyle = C.sun; g.lineWidth = 5 + Math.sin(S.t * 8); rr(g, px(x) - 2, py(y) - 2, (flat(p.dir) ? p.len : 1) * V.s + 4, (flat(p.dir) ? 1 : p.len) * V.s + 4, V.s * .3); g.stroke(); g.strokeStyle = INK; g.lineWidth = 1.5; g.stroke(); } }
     list.forEach((p, i) => { if (seen(i)) standing(g, p, ...off[i]); });
     drawPolisher(g);
     for (const w of s.walkers) walking(g, w);
     for (const a of s.lifts) lifted(g, a);
-    list.forEach((p, i) => { if (!seen(i)) return; if (p.taps > 1) hugHeart(g, p, ...off[i]); if (p.hunger) bubble(g, p, ...off[i]); else if (p.waits && list.some(o => o.id === p.waits)) noPass(g, p, ...off[i]); });
+    list.forEach((p, i) => { if (!seen(i)) return; if (p.taps > 1) hugHeart(g, p, ...off[i]); if (p.hunger) bubble(g, p, ...off[i]); else if (p.waits && list.some(o => o.id === p.waits)) noPass(g, p, ...off[i]); else if (p.type === 'swap' && list.some(o => o.id === p.mate)) swapBadge(g, p, ...off[i]); else if (closedFor(p)) shutMark(g, p, ...off[i]); });
+    if (s.end) drawStampede(g);
     if (s.cursor === 'josh' && s.josh && s.josh.state === 'lost') { const [x, y] = joshPos(); g.strokeStyle = C.sun; g.lineWidth = 5; g.beginPath(); g.arc(x, y, clamp(V.s * .55, 22, 40), 0, TAU); g.stroke(); }
   }
   drawBoard(g); drawWhistle(g); drawTags(g); drawBanner(g);
 }
 function reset() {
-  s = fresh(); window.__t = { s, K, tap, hurry, solve, needs, makeFlight, spec, blockerOf, gridOf, headOf, px, py, V: () => V, ringSpot, joshPos };
+  s = fresh(); window.__t = { s, K, tap, hurry, solve, needs, makeFlight, startFlight, spec, blockerOf, gridOf, headOf, px, py, V: () => V, ringSpot, joshPos, closedFor, swapPlaces, standSpots };
   startFlight(0);
 }
 K.game({
@@ -1207,7 +1399,7 @@ K.game({
   how: ['Tap a teen: they walk straight ahead', 'Blocked? BONK. That costs a heart', 'Send the hungry before the pretzels win'],
   keys: 'Arrows or Tab pick, Space sends. W whistle, H honk.',
   music: tune(0), usesTab: true, reset, tick, draw, down, key,
-  resize() { if (!s || !s.flight) return; if ((s.flight.W > s.flight.H) !== (S.W > S.H * 1.05)) { transpose(s.flight); for (const p of s.flight.list) p.anim = null; s.walkers.length = 0; s.lifts.length = 0; } layout(); },
+  resize() { if (!s || !s.flight) return; if ((s.flight.W > s.flight.H) !== (S.W > S.H * 1.05)) { transpose(s.flight); for (const p of s.flight.list) p.anim = p.hop = null; s.desk.i = -1; if (s.end) for (const r of s.end.all) [r.x, r.y, r.a] = [r.y, r.x, Math.PI / 2 - r.a - Math.PI]; s.walkers.length = 0; s.lifts.length = 0; } layout(); },
 });
 })();
 </script>
